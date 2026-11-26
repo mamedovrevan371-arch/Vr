@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VR Ana Ekran</title>
+<style>
+:root{--bg:#0b1118;--panel:rgba(20,30,42,.78);--tx:#eef3f8;--mu:#9fb0c2;--ac:#5aa9ff;--bd:rgba(255,255,255,.12);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1118}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#cam,#hands{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#cam{opacity:.55;filter:blur(2px) saturate(.8)}
+#bgfx{position:fixed;inset:0;background:radial-gradient(circle at 30% 20%,#27415f 0,#0b1118 70%);z-index:-1}
+#stage{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;perspective:1000px}
+.panel{width:min(760px,94vw);max-height:68vh;background:var(--panel);border:1px solid var(--bd);border-radius:26px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);padding:18px 20px;transform:rotateX(4deg);box-shadow:0 30px 60px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:14px;color:var(--mu)}
+.top b{color:var(--tx);font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px;overflow:auto}
+.app{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border-radius:18px;background:rgba(255,255,255,.05);border:1px solid transparent;cursor:pointer;transition:.15s;font-size:13px;text-align:center;user-select:none}
+.app i{font-style:normal;font-size:30px;width:56px;height:56px;border-radius:16px;display:grid;place-items:center}
+.app.hover,.app:hover{background:rgba(90,169,255,.22);border-color:var(--ac);transform:scale(1.07)}
+.app.press{transform:scale(.94);background:rgba(90,169,255,.45)}
+.dock{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--bd);border-radius:40px;padding:8px 16px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.dock .app{padding:4px;background:none;flex-direction:row}
+.dock .app i{width:44px;height:44px;font-size:22px;border-radius:50%}
+.dock span.t{font-size:13px;color:var(--mu);padding:0 8px}
+#cursor{position:fixed;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:3px solid #fff;background:rgba(90,169,255,.45);pointer-events:none;z-index:50;display:none;transition:background .1s,transform .1s}
+#cursor.pinch{background:#5aa9ff;transform:scale(.7)}
+#start{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(5,9,14,.82)}
+#start div{max-width:420px;text-align:center;padding:24px}
+button{font:inherit;background:var(--ac);color:#04121f;border:0;border-radius:30px;padding:14px 28px;font-weight:700;cursor:pointer}
+p.s{color:var(--mu);font-size:14px;line-height:1.5}
+#st{position:fixed;left:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));font-size:12px;color:var(--mu);z-index:5}
+</style>
+</head>
+<body>
+<div id="bgfx"></div>
+<video id="cam" playsinline muted></video>
+<canvas id="hands"></canvas>
+<div id="stage">
+  <div class="panel">
+    <div class="top"><b>Tətbiqlər</b><span id="clock"></span></div>
+    <div class="grid" id="grid"></div>
+  </div>
+  <div class="dock" id="dock"></div>
+</div>
+<div id="cursor"></div>
+<div id="st">Əl izləmə: söndürülüb</div>
+<div id="start"><div>
+  <h2>VR Ana Ekran</h2>
+  <p class="s">Kamera arxa fon (passthrough) kimi açılır. Şəhadət barmağı ilə göstərin, baş barmaq və şəhadət barmağını birləşdirərək (çimdik) seçin. Siçan/toxunuş da işləyir.</p>
+  <button id="go">Kameranı və əl izləməni başlat</button>
+  <p class="s"><a href="#" id="skip" style="color:var(--ac)">Kamerasız davam et</a></p>
+</div></div>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
+<script>
+var APPS=[
+["WhatsApp","💬","#25d366","https://wa.me/"],
+["Instagram","📷","#d6249f","https://www.instagram.com/"],
+["YouTube","▶️","#ff0033","https://www.youtube.com/"],
+["Telegram","✈️","#2aabee","https://t.me/"],
+["TikTok","🎵","#111","https://www.tiktok.com/"],
+["Maps","🗺️","#34a853","https://maps.google.com/"],
+["Gmail","✉️","#ea4335","https://mail.google.com/"],
+["Spotify","🎧","#1db954","https://open.spotify.com/"],
+["Facebook","👍","#1877f2","https://www.facebook.com/"],
+["X","✖️","#000","https://x.com/"],
+["Netflix","🎬","#e50914","https://www.netflix.com/"],
+["Google","🔎","#4285f4","https://www.google.com/"]
+];
+function tile(a){return '<div class="app" data-url="'+a[3]+'"><i style="background:'+a[2]+'">'+a[1]+'</i><span>'+a[0]+'</span></div>'}
+document.getElementById('grid').innerHTML=APPS.map(tile).join('');
+document.getElementById('dock').innerHTML=APPS.slice(0,4).map(tile).join('')+'<span class="t">Dock</span>';
+function tick(){var d=new Date();document.getElementById('clock').textContent=d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}
+tick();setInterval(tick,20000);
+function openApp(el){el.classList.add('press');setTimeout(function(){el.classList.remove('press')},200);window.open(el.dataset.url,'_blank')}
+document.addEventListener('click',function(e){var a=e.target.closest('[data-url]');if(a)openApp(a)});
+
+var cam=document.getElementById('cam'),cv=document.getElementById('hands'),ctx=cv.getContext('2d'),cur=document.getElementById('cursor'),st=document.getElementById('st');
+var CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+var sx=0,sy=0,pinched=false,hov=null,lastClick=0;
+function cover(nx,ny){ // mirrored, object-fit:cover mapping
+  var vw=cam.videoWidth||640,vh=cam.videoHeight||480,W=innerWidth,H=innerHeight;
+  var s=Math.max(W/vw,H/vh),ox=(vw*s-W)/2,oy=(vh*s-H)/2;
+  return [W-(nx*vw*s-ox),ny*vh*s-oy];
+}
+function onResults(r){
+  cv.width=innerWidth;cv.height=innerHeight;ctx.clearRect(0,0,cv.width,cv.height);
+  var h=r.multiHandLandmarks&&r.multiHandLandmarks[0];
+  if(!h){cur.style.display='none';st.textContent='Əl tapılmadı';return}
+  st.textContent='Əl izlənir';
+  var P=h.map(function(p){var c=cover(p.x,p.y);return{x:W2(c[0]),y:c[1]}});
+  function W2(x){return innerWidth-x} // canvas is css-mirrored, so draw in un-mirrored coords
+  ctx.strokeStyle='rgba(120,200,255,.9)';ctx.lineWidth=3;
+  CONN.forEach(function(c){ctx.beginPath();ctx.moveTo(P[c[0]].x,P[c[0]].y);ctx.lineTo(P[c[1]].x,P[c[1]].y);ctx.stroke()});
+  ctx.fillStyle='#fff';P.forEach(function(p){ctx.beginPath();ctx.arc(p.x,p.y,4,0,7);ctx.fill()});
+  var t=cover(h[8].x,h[8].y);
+  sx+=(t[0]-sx)*.35;sy+=(t[1]-sy)*.35;
+  cur.style.display='block';cur.style.left=sx+'px';cur.style.top=sy+'px';
+  var el=document.elementFromPoint(sx,sy),app=el&&el.closest?el.closest('[data-url]'):null;
+  if(hov&&hov!==app)hov.classList.remove('hover');
+  if(app)app.classList.add('hover');hov=app;
+  var size=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||.1;
+  var d=Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)/size;
+  var now=d<.28;
+  cur.classList.toggle('pinch',now);
+  if(now&&!pinched&&app&&Date.now()-lastClick>700){lastClick=Date.now();openApp(app)}
+  pinched=now;
+}
+function startCam(){
+  document.getElementById('start').style.display='none';
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480},audio:false}).then(function(s){
+    cam.srcObject=s;cam.play();
+    var hands=new Hands({locateFile:function(f){return 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f}});
+    hands.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
+    hands.onResults(onResults);
+    st.textContent='Model yüklənir...';
+    (function loop(){
+      if(cam.readyState>=2){hands.send({image:cam}).then(function(){requestAnimationFrame(loop)},function(){setTimeout(loop,200)})}
+      else requestAnimationFrame(loop);
+    })();
+  }).catch(function(){st.textContent='Kamera icazəsi verilmədi — siçan/toxunuş istifadə edin'});
+}
+document.getElementById('go').onclick=startCam;
+document.getElementById('skip').onclick=function(e){e.preventDefault();document.getElementById('start').style.display='none'};
+</script>
+</body>
+</html>
